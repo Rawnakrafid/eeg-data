@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EEG Recorder</title>
+  <meta name="description" content="Record EEG data from a NeuroSky MindWave Mobile 2 headset in your browser.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16h6l3-8 5 16 4-12 3 4h7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>EEG Recorder</span>
+    </div>
+    <div class="account" id="account" hidden>
+      <span id="userEmail"></span>
+      <button class="btn ghost small" id="signOutBtn">Sign out</button>
+    </div>
+  </header>
+
+  <div class="banner warn" id="localBanner" hidden>
+    <strong>Browser-only mode.</strong> No database is connected yet, so recordings are saved only in this browser and there is no login.
+    See <code>DEPLOY.md</code> to connect Supabase.
+  </div>
+  <div class="banner info" id="simBanner" hidden>
+    <strong>Simulator on.</strong> The data below is generated, not from a real headset. Recordings made now are marked "simulator".
+  </div>
+
+  <!-- ========== AUTH ========== -->
+  <main id="authView" class="auth" hidden>
+    <div class="card auth-card">
+      <h1 id="authTitle">Sign in</h1>
+      <p class="muted" id="authSubtitle">Your recordings are private to your account.</p>
+      <form id="authForm" novalidate>
+        <label>Email<input type="email" id="authEmail" autocomplete="email" required></label>
+        <label id="passwordRow">Password<input type="password" id="authPassword" autocomplete="current-password" minlength="6" required></label>
+        <button class="btn primary wide" type="submit" id="authSubmit">Sign in</button>
+      </form>
+      <p class="form-msg" id="authMsg" role="status"></p>
+      <div class="auth-links">
+        <a href="#" id="toSignUp">Create an account</a>
+        <a href="#" id="toSignIn" hidden>I already have an account</a>
+        <a href="#" id="toReset">Forgot password?</a>
+      </div>
+    </div>
+  </main>
+
+  <main id="newPasswordView" class="auth" hidden>
+    <div class="card auth-card">
+      <h1>Choose a new password</h1>
+      <form id="newPasswordForm">
+        <label>New password<input type="password" id="newPassword" autocomplete="new-password" minlength="6" required></label>
+        <button class="btn primary wide" type="submit">Save password</button>
+      </form>
+      <p class="form-msg" id="newPasswordMsg" role="status"></p>
+    </div>
+  </main>
+
+  <!-- ========== APP ========== -->
+  <main id="appView" hidden>
+    <nav class="tabs" role="tablist">
+      <button role="tab" class="tab active" data-tab="record" aria-selected="true">Record</button>
+      <button role="tab" class="tab" data-tab="history" aria-selected="false">My recordings</button>
+    </nav>
+
+    <!-- ----- Record tab ----- -->
+    <section id="tab-record" class="tab-panel">
+      <div class="grid two">
+        <div class="card">
+          <h2>1. Connect headset</h2>
+          <div id="unsupported" class="banner warn inline" hidden>
+            This browser can't connect to the headset. Use <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on a computer (Windows, Mac, Linux or ChromeOS). Phones and Safari/Firefox are not supported.
+          </div>
+          <ol class="steps muted">
+            <li>Turn the MindWave Mobile 2 on and pair it with this computer in Bluetooth settings (first time only).</li>
+            <li>Click <em>Connect</em> and pick the MindWave in the list (on Windows it shows as a COM port or "MindWave Mobile").</li>
+          </ol>
+          <div class="row">
+            <button class="btn primary" id="connectBtn">Connect headset</button>
+            <button class="btn ghost" id="disconnectBtn" hidden>Disconnect</button>
+            <span class="status-pill" id="connStatus">Not connected</span>
+          </div>
+          <div class="signal" id="signalBox" hidden>
+            <div class="signal-label">Signal quality <span id="signalText" class="muted"></span></div>
+            <div class="meter"><div id="signalBar"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>2. Recording details</h2>
+          <form id="recordForm" class="form-grid">
+            <label>Person's name<input id="subjectName" required maxlength="100" placeholder="e.g. Subject 1"></label>
+            <label>Handedness
+              <select id="handedness">
+                <option value="right">Right-handed</option>
+                <option value="left">Left-handed</option>
+              </select>
+            </label>
+            <label>Label / file name<input id="recLabel" maxlength="100" placeholder="e.g. eyes-closed-trial-1"></label>
+            <label>Duration (seconds)<input id="duration" type="number" min="5" max="3600" step="1" value="60" required></label>
+            <label class="span2">Notes (optional)<input id="recNotes" maxlength="500"></label>
+          </form>
+          <div class="row">
+            <button class="btn record" id="startBtn" disabled>Start recording</button>
+            <button class="btn ghost" id="stopBtn" hidden>Stop early</button>
+            <span class="muted" id="recHint">Connect the headset first.</span>
+          </div>
+          <div class="progress" id="progressBox" hidden>
+            <div class="progress-bar"><div id="progressFill"></div></div>
+            <span id="progressText">0 s</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card result" id="resultBox" hidden>
+        <div class="row space">
+          <div>
+            <h2 id="resultTitle">Recording finished</h2>
+            <p class="muted" id="resultSummary"></p>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="resultCsvBtn">Download CSV</button>
+            <button class="btn primary" id="resultRetryBtn" hidden>Try saving again</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid stats">
+        <div class="card stat"><div class="stat-label">Attention</div><div class="stat-value" id="attVal">–</div></div>
+        <div class="card stat"><div class="stat-label">Meditation</div><div class="stat-value" id="medVal">–</div></div>
+        <div class="card stat"><div class="stat-label">Last blink</div><div class="stat-value" id="blinkVal">–</div></div>
+        <div class="card stat"><div class="stat-label">Rows recorded</div><div class="stat-value" id="rowsVal">0</div></div>
+      </div>
+
+      <div class="grid two">
+        <div class="card">
+          <h3>Attention &amp; meditation (live)</h3>
+          <div class="chart-box"><canvas id="liveChart"></canvas></div>
+        </div>
+        <div class="card">
+          <h3>Brainwave bands (latest second, log scale)</h3>
+          <div class="chart-box"><canvas id="bandChart"></canvas></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Raw signal <span class="muted small">— large spikes are usually blinks or movement</span></h3>
+        <canvas id="rawCanvas" class="raw"></canvas>
+      </div>
+    </section>
+
+    <!-- ----- History tab ----- -->
+    <section id="tab-history" class="tab-panel" hidden>
+      <div class="card">
+        <div class="row space">
+          <h2>My recordings</h2>
+          <div class="row">
+            <label class="btn ghost file-btn">Import CSV<input type="file" id="importInput" accept=".csv,text/csv" multiple hidden></label>
+            <button class="btn ghost" id="refreshBtn">Refresh</button>
+          </div>
+        </div>
+        <p class="form-msg" id="historyMsg" role="status"></p>
+        <div class="table-wrap">
+          <table class="list">
+            <thead><tr><th>Date</th><th>Person</th><th>Label</th><th>Hand</th><th class="num">Length</th><th class="num">Avg att.</th><th class="num">Avg med.</th><th></th></tr></thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+        <p class="muted empty" id="historyEmpty" hidden>No recordings yet. Make one on the Record tab, or import an existing CSV.</p>
+      </div>
+
+      <div class="card" id="viewer" hidden>
+        <div class="row space">
+          <div>
+            <h2 id="viewerTitle"></h2>
+            <p class="muted" id="viewerMeta"></p>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="viewerCsvBtn">Download CSV</button>
+            <button class="btn ghost" id="viewerCloseBtn">Close</button>
+          </div>
+        </div>
+        <div class="grid two">
+          <div><h3>Attention &amp; meditation</h3><div class="chart-box"><canvas id="viewChart"></canvas></div></div>
+          <div><h3>Average band power</h3><div class="chart-box"><canvas id="viewBandChart"></canvas></div></div>
+        </div>
+        <h3>Bands over time (log scale)</h3>
+        <div class="chart-box tall"><canvas id="viewBandsTime"></canvas></div>
+      </div>
+    </section>
+  </main>
+
+  <main id="loadingView" class="auth"><p class="muted">Loading…</p></main>
+
+  <footer class="foot muted small">
+    Works with NeuroSky MindWave Mobile 2 in Chrome or Edge on desktop. Not a medical device.
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/thinkgear.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/csv.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

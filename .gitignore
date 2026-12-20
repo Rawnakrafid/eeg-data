@@ -1,0 +1,10 @@
+# Real people's EEG recordings must never be pushed to GitHub (the repo
+# has to be public for free GitHub Pages). Import them into your account
+# on the website instead.
+Patient CVs/
+*.csv
+
+# Python
+eeg_env/
+__pycache__/
+*.pyc
