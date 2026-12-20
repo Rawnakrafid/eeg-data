@@ -6,7 +6,28 @@
   const SIMULATE = new URLSearchParams(location.search).has('simulate');
   const LIVE_POINTS = 120;
   const BAND_LABELS = ['Delta', 'Theta', 'Low α', 'High α', 'Low β', 'High β', 'Low γ', 'High γ'];
-  const BAND_COLORS = ['#4e79a7', '#59a14f', '#76b7b2', '#2f8f83', '#edc948', '#f28e2b', '#e15759', '#b07aa1'];
+  const BAND_COLORS = ['#6366f1', '#8b5cf6', '#0ea5e9', '#14b8a6', '#22c55e', '#eab308', '#f97316', '#ec4899'];
+  const ATT_COLOR = '#6366f1';
+  const MED_COLOR = '#14b8a6';
+  const GAUGE_LEN = 2 * Math.PI * 50;
+
+  function setGauge(id, value) {
+    const v = Math.max(0, Math.min(100, +value || 0));
+    $(id).style.strokeDashoffset = GAUGE_LEN * (1 - v / 100);
+  }
+  function lineDataset(label, data, color) {
+    return {
+      label, data, borderColor: color, pointRadius: 0, tension: 0.35, borderWidth: 2.5, fill: true,
+      backgroundColor: ctx => {
+        const { chart } = ctx;
+        if (!chart.chartArea) return color + '22';
+        const g = chart.ctx.createLinearGradient(0, chart.chartArea.top, 0, chart.chartArea.bottom);
+        g.addColorStop(0, color + '33');
+        g.addColorStop(1, color + '00');
+        return g;
+      }
+    };
+  }
 
   let store = null;
   let user = null;
@@ -66,6 +87,7 @@
   function enterApp() {
     if ($('newPasswordView').hidden === false) return; // finishing password reset first
     $('userEmail').textContent = user.email || '';
+    $('userAvatar').textContent = (user.email || '?').trim().charAt(0).toUpperCase();
     showScreen('appView');
     initCharts();
     loadHistory();
@@ -74,6 +96,8 @@
   function resetForSignOut() {
     if (recording) stopRecording(false);
     $('historyBody').innerHTML = '';
+    allRows = [];
+    selected.clear();
     show('viewer', false);
     show('resultBox', false);
   }
@@ -167,30 +191,35 @@
       maintainAspectRatio: false,
       animation: false,
       interaction: { mode: 'index', intersect: false },
-      plugins: { legend: { labels: { boxWidth: 12, usePointStyle: true } } }
+      plugins: {
+        legend: { align: 'end', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', padding: 14 } },
+        tooltip: { backgroundColor: '#1e2235', padding: 10, cornerRadius: 10, boxPadding: 4, usePointStyle: true }
+      }
     }, extra || {});
   }
 
   function initCharts() {
     if (liveChart || !window.Chart) return;
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-    Chart.defaults.color = '#5b6472';
+    Chart.defaults.font.size = 11.5;
+    Chart.defaults.color = '#7a8099';
+    Chart.defaults.borderColor = '#eef0f7';
+    Chart.defaults.scale.grid.drawTicks = false;
+    Chart.defaults.scale.border.display = false;
+    Chart.defaults.scale.ticks.padding = 8;
 
     liveChart = new Chart($('liveChart'), {
       type: 'line',
       data: {
         labels: [],
-        datasets: [
-          { label: 'Attention', data: [], borderColor: '#2563eb', backgroundColor: '#2563eb', pointRadius: 0, tension: 0.25, borderWidth: 2 },
-          { label: 'Meditation', data: [], borderColor: '#0d9488', backgroundColor: '#0d9488', pointRadius: 0, tension: 0.25, borderWidth: 2 }
-        ]
+        datasets: [lineDataset('Attention', [], ATT_COLOR), lineDataset('Meditation', [], MED_COLOR)]
       },
-      options: baseOptions({ scales: { y: { min: 0, max: 100 }, x: { ticks: { maxTicksLimit: 8 } } } })
+      options: baseOptions({ scales: { y: { min: 0, max: 100 }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } } })
     });
 
     bandChart = new Chart($('bandChart'), {
       type: 'bar',
-      data: { labels: BAND_LABELS, datasets: [{ label: 'Power', data: BANDS.map(() => 0), backgroundColor: BAND_COLORS, borderRadius: 4 }] },
+      data: { labels: BAND_LABELS, datasets: [{ label: 'Power', data: BANDS.map(() => 0), backgroundColor: BAND_COLORS, borderRadius: 8, borderSkipped: false, maxBarThickness: 38 }] },
       options: baseOptions({ plugins: { legend: { display: false } }, scales: { y: { type: 'logarithmic', min: 100 } } })
     });
   }
@@ -302,6 +331,8 @@
     packetsSeen++;
     $('attVal').textContent = live.attention;
     $('medVal').textContent = live.meditation;
+    setGauge('attGauge', live.attention);
+    setGauge('medGauge', live.meditation);
 
     if (liveChart) {
       const label = new Date().toLocaleTimeString(undefined, { minute: '2-digit', second: '2-digit' });
@@ -355,10 +386,16 @@
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = '#e2e6ec';
+    ctx.strokeStyle = '#e4e2fb';
+    ctx.setLineDash([4, 4]);
     ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
-    ctx.strokeStyle = '#6d28d9';
-    ctx.lineWidth = 1.25;
+    ctx.setLineDash([]);
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#a5b4fc');
+    grad.addColorStop(1, '#4f46e5');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     const scale = h / 2 / 1000; // +-1000 units full height
     for (let i = 0; i < RAW_LEN; i++) {
@@ -476,7 +513,7 @@
     try {
       await store.insert(lastResult.rec);
       lastResult.saved = true;
-      $('resultTitle').textContent = store.kind === 'cloud' ? 'Saved to your account ✓' : 'Saved in this browser ✓';
+      $('resultTitle').textContent = store.kind === 'cloud' ? 'Saved to your account' : 'Saved in this browser';
       loadHistory();
     } catch (err) {
       $('resultTitle').textContent = 'Not saved yet';
@@ -505,8 +542,10 @@
     historyLoading = true;
     setMsg('historyMsg', 'Loading…');
     try {
-      const rows = await store.list();
-      renderHistory(rows);
+      allRows = await store.list();
+      const ids = new Set(allRows.map(r => r.id));
+      [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
+      renderHistory();
       setMsg('historyMsg', '');
     } catch (err) {
       setMsg('historyMsg', 'Could not load recordings: ' + errText(err), 'error');
@@ -515,48 +554,175 @@
     }
   }
 
-  function renderHistory(rows) {
+  let allRows = [];
+  const selected = new Set();
+
+  /* Rows that match the search box, in the chosen order. */
+  function visibleRows() {
+    const q = $('searchInput').value.trim().toLowerCase();
+    const rows = !q ? allRows.slice() : allRows.filter(r =>
+      [r.subject_name, r.label, r.notes, r.handedness, r.source, fmtDate(r.created_at)]
+        .some(v => v && String(v).toLowerCase().includes(q)));
+    const num = v => (v === null || v === undefined ? -1 : +v);
+    const sorts = {
+      new: (a, b) => b.created_at.localeCompare(a.created_at),
+      old: (a, b) => a.created_at.localeCompare(b.created_at),
+      name: (a, b) => (a.subject_name || '').localeCompare(b.subject_name || '', undefined, { sensitivity: 'base' }) || b.created_at.localeCompare(a.created_at),
+      att: (a, b) => num(b.avg_attention) - num(a.avg_attention),
+      med: (a, b) => num(b.avg_meditation) - num(a.avg_meditation)
+    };
+    return rows.sort(sorts[$('sortSelect').value] || sorts.new);
+  }
+
+  function renderHistory() {
+    const rows = visibleRows();
     const body = $('historyBody');
     body.innerHTML = '';
-    show('historyEmpty', !rows.length);
+    show('historyEmpty', !allRows.length);
+    show('noMatches', allRows.length > 0 && !rows.length);
+    const n = allRows.length;
+    $('historyCount').textContent = n ? (rows.length === n ? n + ' recording' + (n === 1 ? '' : 's') : rows.length + ' of ' + n + ' shown') : '';
+
     rows.forEach(r => {
       const tr = document.createElement('tr');
-      const cells = [
-        fmtDate(r.created_at),
-        r.subject_name || '—',
-        (r.label || '') + (r.source === 'simulator' ? ' (simulator)' : r.source === 'import' ? ' (imported)' : ''),
-        r.handedness ? r.handedness[0].toUpperCase() : '—',
-        fmtSec(r.duration_seconds),
-        r.avg_attention ?? '—',
-        r.avg_meditation ?? '—'
-      ];
-      cells.forEach((v, i) => {
-        const td = document.createElement('td');
-        td.textContent = v;
-        if (i >= 4) td.className = 'num';
-        tr.appendChild(td);
-      });
+      if (selected.has(r.id)) tr.classList.add('selected');
+
+      const tdCheck = document.createElement('td');
+      tdCheck.className = 'check';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selected.has(r.id);
+      cb.setAttribute('aria-label', 'Select recording of ' + (r.subject_name || 'unknown'));
+      cb.onchange = () => {
+        if (cb.checked) selected.add(r.id); else selected.delete(r.id);
+        tr.classList.toggle('selected', cb.checked);
+        updateSelectionUI();
+      };
+      tdCheck.appendChild(cb);
+      tr.appendChild(tdCheck);
+
+      tr.appendChild(td(fmtDate(r.created_at), 'muted'));
+      tr.appendChild(td(r.subject_name || '—', 'person'));
+
+      const tdLabel = td(r.label || '');
+      if (r.source === 'simulator') tdLabel.appendChild(tag('simulator', 'sim'));
+      if (r.source === 'import') tdLabel.appendChild(tag('imported', 'import'));
+      tr.appendChild(tdLabel);
+
+      const tdHand = document.createElement('td');
+      if (r.handedness) {
+        const h = document.createElement('span');
+        h.className = 'hand';
+        h.title = r.handedness + '-handed';
+        h.textContent = r.handedness[0].toUpperCase();
+        tdHand.appendChild(h);
+      } else tdHand.textContent = '—';
+      tr.appendChild(tdHand);
+
+      tr.appendChild(td(fmtSec(r.duration_seconds), 'num'));
+      tr.appendChild(scoreCell(r.avg_attention, 'att'));
+      tr.appendChild(scoreCell(r.avg_meditation, 'med'));
+
       const act = document.createElement('td');
       act.className = 'actions';
       act.append(
-        button('View', () => openViewer(r.id)),
-        button('CSV', () => downloadOne(r.id)),
-        button('Delete', () => deleteOne(r), 'danger')
+        button('View', () => openViewer(r.id), '', 'i-eye'),
+        button('CSV', () => downloadOne(r.id), '', 'i-download'),
+        button('', () => deleteOne(r), 'danger icon-only', 'i-trash', 'Delete')
       );
       tr.appendChild(act);
       body.appendChild(tr);
     });
+    updateSelectionUI();
   }
 
-  function button(text, fn, cls) {
+  function td(text, cls) {
+    const el = document.createElement('td');
+    el.textContent = text;
+    if (cls) el.className = cls;
+    return el;
+  }
+  function tag(text, cls) {
+    const el = document.createElement('span');
+    el.className = 'tag ' + cls;
+    el.textContent = text;
+    return el;
+  }
+  function scoreCell(v, cls) {
+    const el = document.createElement('td');
+    el.className = 'num';
+    if (v === null || v === undefined) { el.textContent = '—'; return el; }
+    const s = document.createElement('span');
+    s.className = 'score ' + cls;
+    s.textContent = v;
+    el.appendChild(s);
+    return el;
+  }
+  function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'ic');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#' + name);
+    svg.appendChild(use);
+    return svg;
+  }
+  function button(text, fn, cls, iconName, title) {
     const b = document.createElement('button');
     b.className = 'btn ghost small' + (cls ? ' ' + cls : '');
-    b.textContent = text;
+    if (iconName) b.appendChild(icon(iconName));
+    if (text) b.appendChild(document.createTextNode(text));
+    if (title) { b.title = title; b.setAttribute('aria-label', title); }
     b.onclick = fn;
     return b;
   }
 
+  function updateSelectionUI() {
+    const shown = visibleRows();
+    const shownSelected = shown.filter(r => selected.has(r.id)).length;
+    const all = $('selectAll');
+    all.checked = shown.length > 0 && shownSelected === shown.length;
+    all.indeterminate = shownSelected > 0 && shownSelected < shown.length;
+    const btn = $('dlSelectedBtn');
+    btn.disabled = selected.size === 0;
+    btn.lastChild.textContent = selected.size ? 'Download selected (' + selected.size + ')' : 'Download selected';
+    $('dlAllBtn').disabled = allRows.length === 0;
+  }
+
+  $('selectAll').onchange = e => {
+    visibleRows().forEach(r => { if (e.target.checked) selected.add(r.id); else selected.delete(r.id); });
+    renderHistory();
+  };
+  $('searchInput').oninput = renderHistory;
+  $('sortSelect').onchange = renderHistory;
   $('refreshBtn').onclick = loadHistory;
+
+  /* ---- bulk download: one CSV with every chosen recording ---- */
+  async function downloadMany(rows, nameHint) {
+    if (!rows.length) return;
+    const btns = [$('dlSelectedBtn'), $('dlAllBtn')];
+    btns.forEach(b => { b.disabled = true; });
+    try {
+      setMsg('historyMsg', 'Preparing ' + rows.length + ' recording(s)…');
+      const recs = await store.getMany(rows.map(r => r.id), (done, total) =>
+        setMsg('historyMsg', 'Preparing… ' + done + ' / ' + total));
+      const day = new Date().toISOString().slice(0, 10);
+      EEGCsv.download(EEGCsv.safeFileName('eeg-' + nameHint + '-' + day) + '.csv', EEGCsv.toCsv(recs));
+      const rowsTotal = recs.reduce((a, r) => a + (r.samples || []).length, 0);
+      setMsg('historyMsg', 'Downloaded ' + recs.length + ' recording(s), ' + rowsTotal + ' rows, as one CSV file.', 'ok');
+    } catch (err) {
+      setMsg('historyMsg', 'Download failed: ' + errText(err), 'error');
+    } finally {
+      btns.forEach(b => { b.disabled = false; });
+      updateSelectionUI();
+    }
+  }
+  $('dlSelectedBtn').onclick = () => {
+    // keep the on-screen order for the chosen recordings
+    const order = visibleRows().filter(r => selected.has(r.id));
+    const hidden = allRows.filter(r => selected.has(r.id) && !order.includes(r));
+    downloadMany(order.concat(hidden), 'selected');
+  };
+  $('dlAllBtn').onclick = () => downloadMany(allRows.slice(), 'all');
 
   async function downloadOne(id) {
     try {
@@ -613,15 +779,15 @@
       data: {
         labels,
         datasets: [
-          { label: 'Attention', data: samples.map(s => s.attention), borderColor: '#2563eb', backgroundColor: '#2563eb', pointRadius: 0, tension: 0.25, borderWidth: 2 },
-          { label: 'Meditation', data: samples.map(s => s.meditation), borderColor: '#0d9488', backgroundColor: '#0d9488', pointRadius: 0, tension: 0.25, borderWidth: 2 }
+          lineDataset('Attention', samples.map(s => s.attention), ATT_COLOR),
+          lineDataset('Meditation', samples.map(s => s.meditation), MED_COLOR)
         ]
       },
-      options: baseOptions({ scales: { y: { min: 0, max: 100 }, x: { title: { display: true, text: 'seconds' }, ticks: { maxTicksLimit: 10 } } } })
+      options: baseOptions({ scales: { y: { min: 0, max: 100 }, x: { grid: { display: false }, title: { display: true, text: 'seconds' }, ticks: { maxTicksLimit: 10 } } } })
     });
     viewBandChart = new Chart($('viewBandChart'), {
       type: 'bar',
-      data: { labels: BAND_LABELS, datasets: [{ label: 'Average power', data: BANDS.map(b => Math.max(1, avg(samples, b) || 0)), backgroundColor: BAND_COLORS, borderRadius: 4 }] },
+      data: { labels: BAND_LABELS, datasets: [{ label: 'Average power', data: BANDS.map(b => Math.max(1, avg(samples, b) || 0)), backgroundColor: BAND_COLORS, borderRadius: 8, borderSkipped: false, maxBarThickness: 38 }] },
       options: baseOptions({ plugins: { legend: { display: false } }, scales: { y: { type: 'logarithmic', min: 100 } } })
     });
     viewBandsTime = new Chart($('viewBandsTime'), {
@@ -630,10 +796,10 @@
         labels,
         datasets: BANDS.map((b, i) => ({
           label: BAND_LABELS[i], data: samples.map(s => Math.max(1, s[b])),
-          borderColor: BAND_COLORS[i], backgroundColor: BAND_COLORS[i], pointRadius: 0, borderWidth: 1.5
+          borderColor: BAND_COLORS[i], backgroundColor: BAND_COLORS[i], pointRadius: 0, borderWidth: 1.75, tension: 0.3
         }))
       },
-      options: baseOptions({ scales: { y: { type: 'logarithmic', min: 100 }, x: { title: { display: true, text: 'seconds' }, ticks: { maxTicksLimit: 10 } } } })
+      options: baseOptions({ scales: { y: { type: 'logarithmic', min: 100 }, x: { grid: { display: false }, title: { display: true, text: 'seconds' }, ticks: { maxTicksLimit: 10 } } } })
     });
   }
 

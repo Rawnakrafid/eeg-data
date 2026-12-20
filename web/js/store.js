@@ -57,6 +57,19 @@
       if (error) throw error;
       return data;
     }
+    /* Full recordings (with samples) for several ids, fetched in batches. */
+    async getMany(ids, onProgress) {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 25) {
+        const chunk = ids.slice(i, i + 25);
+        const { data, error } = await this.client.from('recordings').select('*').in('id', chunk);
+        if (error) throw error;
+        out.push(...data);
+        if (onProgress) onProgress(out.length, ids.length);
+      }
+      const order = new Map(ids.map((id, k) => [id, k]));
+      return out.sort((a, b) => order.get(a.id) - order.get(b.id));
+    }
     async insert(rec) {
       const { data, error } = await this.client.from('recordings').insert(rec).select(LIST_COLUMNS).single();
       if (error) throw error;
@@ -94,6 +107,10 @@
       const r = this._all().find(x => x.id === id);
       if (!r) throw new Error('Recording not found');
       return r;
+    }
+    async getMany(ids) {
+      const all = this._all();
+      return ids.map(id => all.find(x => x.id === id)).filter(Boolean);
     }
     async insert(rec) {
       const all = this._all();

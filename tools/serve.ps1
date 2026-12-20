@@ -1,9 +1,9 @@
 # Tiny static web server for testing the site locally (no Python/Node needed).
 # Usage:  powershell -ExecutionPolicy Bypass -File tools\serve.ps1  [-Port 8000]
 # Then open http://localhost:8000/  (add ?simulate to test without a headset)
-param([int]$Port = 8000)
+param([int]$Port = 8000, [string]$Root = "")
 
-$root = (Resolve-Path (Join-Path $PSScriptRoot '..\web')).Path
+$root = if ($Root) { (Resolve-Path $Root).Path } else { (Resolve-Path (Join-Path $PSScriptRoot "..\web")).Path }
 $types = @{
   '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'
   '.css' = 'text/css; charset=utf-8'; '.svg' = 'image/svg+xml'; '.png' = 'image/png'
