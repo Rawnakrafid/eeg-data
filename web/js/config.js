@@ -12,6 +12,6 @@
  * and recordings are kept only in the current browser.
  */
 window.EEG_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: ''
+  SUPABASE_URL: 'https://ewnozhdkwovequpplhmu.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_H4FG2AL3OqnmdMB18Wu7rw_WeEUK7MQ'
 };
