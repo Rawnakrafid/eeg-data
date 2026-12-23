@@ -67,6 +67,24 @@ Every later `git push` to `main` updates the site automatically.
 
 ---
 
+## Alternative: Vercel
+
+`vercel.json` already tells Vercel to publish the `web/` folder with no build step.
+
+1. Sign up at <https://vercel.com> with **Continue with GitHub** (Hobby plan, free).
+2. Click **Add New → Project**, find `eeg-data` and click **Import**.
+   If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel access to that repository.
+3. Leave every setting as it is (Framework Preset: **Other**, Root Directory: `./`) and click **Deploy**.
+4. When it finishes you get an address like `https://eeg-data.vercel.app`.
+5. In Supabase, **Authentication → URL Configuration**:
+   - add that address under **Redirect URLs**;
+   - if Vercel becomes your main site, also set it as the **Site URL**.
+
+Every `git push` to `main` redeploys on Vercel too. GitHub Pages and Vercel can run side by side.
+If you only want Vercel, turn Pages off in **Settings → Pages** and delete `.github/workflows/deploy-pages.yml`.
+
+---
+
 ## Using it (instructions for your users)
 
 1. Use **Google Chrome or Microsoft Edge on a computer** (Windows, Mac, Linux or ChromeOS).
